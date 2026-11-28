@@ -1,5 +1,15 @@
 #include "Application.h"
 
+#include <iostream>
+
+namespace INF8503::qdma {
+
+bool calculateTransformer(
+  const Eigen::MatrixXcf &channelMatrix, 
+  Eigen::MatrixXcf &precodingMatrix);
+
+}
+
 namespace INF8503::app {
 
 INF8503::model::AntennaArray array;
@@ -72,7 +82,11 @@ void run() {
 
   channelMat = INF8503::model::calculateChannelMatrix(array, users);
 
-  precodingMat = INF8503::model::calculateZFSVD(channelMat);
+  // QDMA run
+  if (!INF8503::qdma::calculateTransformer(channelMat, precodingMat)) {
+    std::cerr << "Transformer QDMA failed; using software fallback\n";
+    precodingMat = INF8503::model::calculateZFSVD(channelMat);
+  }
 
   Eigen::MatrixXcf conjPrecodingMat = precodingMat.conjugate().reverse();
 
@@ -101,7 +115,11 @@ void run() {
 
     channelMat = INF8503::model::calculateChannelMatrix(array, users);
 
-    precodingMat = INF8503::model::calculateZFSVD(channelMat);
+    // QDMA run
+    if (!INF8503::qdma::calculateTransformer(channelMat, precodingMat)) {
+      std::cerr << "Transformer QDMA failed; using software fallback\n";
+      precodingMat = INF8503::model::calculateZFSVD(channelMat);
+    }
 
     Eigen::MatrixXcf conjPrecodingMat = precodingMat.conjugate();
 

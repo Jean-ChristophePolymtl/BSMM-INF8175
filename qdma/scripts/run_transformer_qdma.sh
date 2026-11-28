@@ -38,8 +38,8 @@ set -euo pipefail
 
 QDMA_DEVICE="/dev/qdma01000-MM-0"
 
-INPUT_FILE="input.bin"
-OUTPUT_FILE="output.bin"
+INPUT_FILE="${1:-input.bin}"
+OUTPUT_FILE="${2:-output.bin}"
 
 INPUT_ADDRESS="0xC0000000"
 OUTPUT_ADDRESS="0xC0000800"
