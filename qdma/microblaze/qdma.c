@@ -21,9 +21,7 @@
 
 
 /*
- * Shared BRAM address map.
- *
- * MicroBlaze and QDMA both see the BRAM at 0xC0000000.
+ * Shared BRAM address map
  *
  * 0x0000 - 0x07FF : Reserved input region
  * 0x0800 - 0x0FFF : Reserved output region
@@ -31,13 +29,6 @@
  * 0x1004          : Status
  * 0x1008          : Cycle count, low 32 bits
  * 0x100C          : Cycle count, high 32 bits
- *
- * The current Transformer uses:
- *   - 128 signed int32 Q22 input values;
- *   - 128 float32 output values.
- *
- * Each matrix therefore occupies 512 bytes, although 0x800 bytes are
- * reserved for each region.
  */
 
 #define BRAM_BASE          XPAR_BRAM_0_BASEADDR
@@ -52,35 +43,28 @@
 #define INPUT_COUNT        128U
 #define OUTPUT_COUNT       128U
 
-/*
- * Stop waiting if transformer_top has not completed after one second.
- *
- * The AXI Performance Monitor operates at 100 MHz.
- */
-#define MAX_ACCELERATOR_CYCLES 100000000ULL
+#define COUNTER_TEST_ITERATIONS 1000U
 
 
-/* Host commands. */
+/* Host commands */
 #define CMD_NONE  0U
 #define CMD_START 1U
 
 
-/* MicroBlaze status values. */
+/* MicroBlaze status values */
 #define STATUS_IDLE  0U
 #define STATUS_BUSY  1U
 #define STATUS_DONE  2U
 #define STATUS_ERROR 3U
 
 
-/* Hardware driver instances. */
+/* Hardware driver instances */
 static XTransformer_top transformer;
 static XAxiPmon performance_monitor;
 
 
 /*
  * Input and output buffers are located directly in shared BRAM.
- *
- * No data copy is required inside the MicroBlaze.
  */
 static volatile int *input_flat =
     (volatile int *)(BRAM_BASE + INPUT_OFFSET);
@@ -130,18 +114,82 @@ static u64 read_cycle_counter(void)
  */
 static void write_cycle_counter(u64 cycles)
 {
-    u32 cycles_low = (u32)(cycles & 0xFFFFFFFFULL);
-    u32 cycles_high = (u32)(cycles >> 32);
+    u32 cycles_low;
+    u32 cycles_high;
 
-    Xil_Out32(
-        BRAM_BASE + CYCLES_LOW_OFFSET,
-        cycles_low
+    cycles_low = (u32)(cycles & 0xFFFFFFFFULL);
+    cycles_high = (u32)(cycles >> 32);
+
+    Xil_Out32(BRAM_BASE + CYCLES_LOW_OFFSET, cycles_low);
+    Xil_Out32(BRAM_BASE + CYCLES_HIGH_OFFSET, cycles_high);
+}
+
+
+/*
+ * Verify that the AXI Performance Monitor resets and counts correctly.
+ *
+ * This test is executed once during initialization, before running the
+ * Transformer.
+ */
+static void test_performance_counter(void)
+{
+    u64 cycles_after_reset;
+    u64 dummy_cycles;
+    volatile u32 dummy;
+    u32 index;
+
+    xil_printf("\r\n");
+    xil_printf("Testing AXI Performance Monitor\r\n");
+
+    /*
+     * Stop and reset the counter.
+     */
+    XAxiPmon_DisableGlobalClkCounter(&performance_monitor);
+    XAxiPmon_ResetGlobalClkCounter(&performance_monitor);
+
+    /*
+     * Since the counter is disabled, its value should remain at zero.
+     */
+    cycles_after_reset = read_cycle_counter();
+
+    printf(
+        "Counter immediately after reset: %llu cycles\r\n",
+        cycles_after_reset
     );
 
-    Xil_Out32(
-        BRAM_BASE + CYCLES_HIGH_OFFSET,
-        cycles_high
+    /*
+     * Measure a small deterministic software loop.
+     */
+    dummy = 0U;
+
+    XAxiPmon_EnableGlobalClkCounter(&performance_monitor);
+
+    for (index = 0U; index < COUNTER_TEST_ITERATIONS; index++) {
+        dummy += index;
+    }
+
+    XAxiPmon_DisableGlobalClkCounter(&performance_monitor);
+
+    dummy_cycles = read_cycle_counter();
+
+    printf(
+        "Dummy loop (%lu iterations): %llu cycles\r\n",
+        (unsigned long)COUNTER_TEST_ITERATIONS,
+        dummy_cycles
     );
+
+    printf(
+        "Dummy result: %lu\r\n",
+        (unsigned long)dummy
+    );
+
+    /*
+     * Leave the counter disabled and cleared for the next measurement.
+     */
+    XAxiPmon_ResetGlobalClkCounter(&performance_monitor);
+
+    xil_printf("Performance counter test completed\r\n");
+    xil_printf("\r\n");
 }
 
 
@@ -150,16 +198,19 @@ static void write_cycle_counter(u64 cycles)
  */
 static int run_transformer(void)
 {
+    u64 cycles_after_reset;
     u64 cycles;
 
     write_status(STATUS_BUSY);
     write_cycle_counter(0);
 
     xil_printf("Configuring Transformer buffers\r\n");
+
     xil_printf(
         "Input address:  0x%08lx\r\n",
         (unsigned long)(UINTPTR)input_flat
     );
+
     xil_printf(
         "Output address: 0x%08lx\r\n",
         (unsigned long)(UINTPTR)output_flat
@@ -179,52 +230,44 @@ static int run_transformer(void)
     );
 
     /*
-     * Start the hardware cycle counter.
+     * Stop and reset the hardware cycle counter.
      */
-    XAxiPmon_ResetGlobalClkCounter(
-        &performance_monitor
+    XAxiPmon_DisableGlobalClkCounter(&performance_monitor);
+    XAxiPmon_ResetGlobalClkCounter(&performance_monitor);
+
+    /*
+     * Verify the counter value before starting the Transformer.
+     */
+    cycles_after_reset = read_cycle_counter();
+
+    printf(
+        "Counter before Transformer: %llu cycles\r\n",
+        cycles_after_reset
     );
 
-    XAxiPmon_EnableGlobalClkCounter(
-        &performance_monitor
-    );
-
-    xil_printf("Starting transformer_top\r\n");
+    /*
+     * Start the performance counter.
+     */
+    XAxiPmon_EnableGlobalClkCounter(&performance_monitor);
 
     XTransformer_top_Start(&transformer);
 
-    xil_printf("Waiting for ap_done\r\n");
-
     /*
-     * Wait for transformer_top, with a hardware-cycle timeout.
+     * Wait for completion.
+     *
+     * Do not read the performance counter continuously here. Repeated AXI
+     * reads can perturb the system being measured.
+     *
+     * The host-side QDMA script still has its own timeout.
      */
     while (!XTransformer_top_IsDone(&transformer)) {
-        cycles = read_cycle_counter();
-
-        if (cycles >= MAX_ACCELERATOR_CYCLES) {
-            XAxiPmon_DisableGlobalClkCounter(
-                &performance_monitor
-            );
-
-            xil_printf(
-                "ERROR: transformer_top timed out after %llu cycles\r\n",
-                cycles
-            );
-
-            write_cycle_counter(cycles);
-            clear_command();
-            write_status(STATUS_ERROR);
-
-            return XST_FAILURE;
-        }
+        /* Wait for ap_done. */
     }
 
     /*
      * Stop and read the cycle counter.
      */
-    XAxiPmon_DisableGlobalClkCounter(
-        &performance_monitor
-    );
+    XAxiPmon_DisableGlobalClkCounter(&performance_monitor);
 
     cycles = read_cycle_counter();
 
@@ -287,6 +330,12 @@ static int initialize_performance_monitor(void)
         (unsigned long)config->BaseAddress
     );
 
+    /*
+     * Ensure that the counter starts disabled.
+     */
+    XAxiPmon_DisableGlobalClkCounter(&performance_monitor);
+    XAxiPmon_ResetGlobalClkCounter(&performance_monitor);
+
     return XST_SUCCESS;
 }
 
@@ -331,7 +380,7 @@ int main(void)
     xil_printf("Starting initialization\r\n");
 
     /*
-     * Initialize the hardware drivers.
+     * Initialize the AXI Performance Monitor.
      */
     status = initialize_performance_monitor();
 
@@ -341,6 +390,14 @@ int main(void)
         return XST_FAILURE;
     }
 
+    /*
+     * Test the counter before initializing and running the Transformer.
+     */
+    test_performance_counter();
+
+    /*
+     * Initialize transformer_top.
+     */
     status = initialize_transformer();
 
     if (status != XST_SUCCESS) {
@@ -369,13 +426,20 @@ int main(void)
      * Persistent command-processing loop.
      */
     while (1) {
-        u32 command =
-            Xil_In32(BRAM_BASE + COMMAND_OFFSET);
+        u32 command;
+
+        command = Xil_In32(BRAM_BASE + COMMAND_OFFSET);
 
         if (command == CMD_START) {
             xil_printf("START command received\r\n");
 
-            run_transformer();
+            status = run_transformer();
+
+            if (status != XST_SUCCESS) {
+                xil_printf(
+                    "ERROR: Transformer execution failed\r\n"
+                );
+            }
         }
         else if (command != CMD_NONE) {
             xil_printf(

@@ -107,9 +107,14 @@ dma-to-device \
     -s "${INPUT_SIZE}" \
     -f "${INPUT_FILE}"
 
-# Create the 32-bit little-endian START command.
-printf '\x01\x00\x00\x00' \
-    > "${temporary_directory}/start.bin"
+
+# Create the 32-bit little-endian IDLE and START commands
+printf '\x00\x00\x00\x00' > "${temporary_directory}/idle.bin"
+printf '\x01\x00\x00\x00' > "${temporary_directory}/start.bin"
+
+# Resetting status to IDLE
+echo "Resetting status to IDLE..."
+dma-to-device -d "${QDMA_DEVICE}" -a "${STATUS_ADDRESS}" -s 4 -f "${temporary_directory}/idle.bin" > /dev/null
 
 # Start the inference.
 echo "Sending START command to ${COMMAND_ADDRESS}..."
@@ -222,6 +227,9 @@ dma-from-device \
     -s 8 \
     -f "${temporary_directory}/cycles.bin" \
     > /dev/null
+
+# Put the MicroBlaze back to IDLE
+dma-to-device -d "${QDMA_DEVICE}" -a "${STATUS_ADDRESS}" -s 4 -f "${temporary_directory}/idle.bin" > /dev/null
 
 read -r cycles_low cycles_high < <(
     od -An -tu4 -N8 "${temporary_directory}/cycles.bin"
