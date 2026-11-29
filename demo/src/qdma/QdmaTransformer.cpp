@@ -292,14 +292,6 @@ bool runQdmaInference(int fileDescriptor, const std::array<std::int32_t, kValueC
         return false;
     }
 
-    /*
-     * 6. Acquitter la completion pour le prochain appel
-     */
-    if (!INF8503::qdma::writeDevice(fileDescriptor, kStatusAddress, &idleStatus, sizeof(idleStatus))) {
-        std::cerr << "Unable to acknowledge Transformer completion\n";
-        return false;
-    }
-
     return true;
 }
 
