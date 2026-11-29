@@ -52,7 +52,7 @@ OUTPUT_SIZE=512
 
 CLOCK_FREQUENCY_HZ=100000000
 TIMEOUT_SECONDS=10
-POLL_INTERVAL_SECONDS=0.01
+POLL_INTERVAL_SECONDS=0.001
 
 temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "${temporary_directory}"' EXIT
@@ -98,7 +98,12 @@ echo "QDMA Transformer inference"
 echo "Device: ${QDMA_DEVICE}"
 echo
 
-# Write the input matrix into the shared BRAM.
+# Write the input matrix into the shared BRAM
+
+echo "Input received by script: ${INPUT_FILE}"
+echo -n "Input SHA256: "
+sha256sum "${INPUT_FILE}" | awk '{print $1}'
+
 echo "Sending input data to ${INPUT_ADDRESS}..."
 
 dma-to-device \
