@@ -11,7 +11,7 @@ constexpr auto FREQUENCY{3e9};
 constexpr auto LAMBDA{LIGHT_SPEED / FREQUENCY};
 
 constexpr auto SCREEN_HEIGHT{600};
-constexpr auto SCREEN_WIDTH{800};
+constexpr auto SCREEN_WIDTH{1100};
 constexpr auto TARGET_FPS{60};
 const std::string WINDOW_NAME{"MIMO Visualizer"};
 constexpr Vector2 CENTER{(float)SCREEN_WIDTH / 2.0, (float)SCREEN_HEIGHT / 2.0};

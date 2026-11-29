@@ -16,6 +16,6 @@ void drawAntenna(const model::Antenna &antenna);
 void drawUsers(const std::vector<model::User> &users, float scale);
 void drawUser(const model::User &user, float scale);
 void drawRadiationPattern();
-void drawPowerPatternDB(const std::vector<float> &power, float scale);
+void drawPowerPatternDB(const std::vector<float> &power, float scale, Color color = BLUE);
 
 } // namespace INF8503::render

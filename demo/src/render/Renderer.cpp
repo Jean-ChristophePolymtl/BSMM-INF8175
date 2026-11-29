@@ -40,7 +40,7 @@ void drawUser(const model::User &user, float scale = 1.0f) {
   DrawCircle(position.x, position.y, USER_RADIUS, RED);
 }
 
-void drawPowerPatternDB(const std::vector<float> &power, float scale) {
+void drawPowerPatternDB(const std::vector<float> &power, float scale, Color color) {
 
   std::vector<Vector2> plot;
   Vector2 center = constants::CENTER;
@@ -54,7 +54,7 @@ void drawPowerPatternDB(const std::vector<float> &power, float scale) {
     plot.push_back(point);
   }
 
-  DrawLineStrip(plot.data(), plot.size(), BLUE);
+  DrawLineStrip(plot.data(), plot.size(), color);
 }
 
 void drawRadiationPattern() {}
